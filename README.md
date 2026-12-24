@@ -43,3 +43,64 @@ hh-job-agent/
 ├── .gitignore
 ├── requirements.txt
 └── README.md
+```
+## Детальные следующие шаги по разработке
+
+### 1. Контракты данных и хранилище (`feat/models-and-storage`)
+* **Файлы:** `src/models.py`, `src/storage/db.py`, `requirements.txt`.
+* **Что сделать:**
+  * Описать `Vacancy`, `ApplicationStatus` (`Enum`) и `ApplicationEvent` через `dataclass`.
+  * Создать 3 таблицы SQLite: `vacancies`, `application_events`, `app_settings`.
+  * Реализовать методы: `save_vacancy()`, `add_event()`, `get_setting()`, `set_setting()`.
+* **Критерий готовности (DoD):** повторный вызов `save_vacancy()` с тем же `hh_id` возвращает `False` (дубль не создаётся), а флаг `is_active` по умолчанию равен `'1'`.
+
+### 2. Конфигурация и окружение (`feat/config-loader`)
+* **Файлы:** `src/config.py`, `config/filters.json`, `.env.example`.
+* **Что сделать:**
+  * Загружать `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `DB_PATH`, `HH_USER_AGENT` через `python-dotenv`.
+  * Читать и валидировать параметры поиска из `config/filters.json` (`text`, `area`, `per_page`, `period`, `only_with_salary`).
+* **Критерий готовности (DoD):** при отсутствии обязательной переменной в `.env` приложение падает с понятной ошибкой при старте, а не в середине работы.
+
+### 3. Сборщик вакансий (`feat/hh-collector`)
+* **Файлы:** `src/collector/hh_client.py`.
+* **Что сделать:**
+  * Реализовать `GET https://api.hh.ru/vacancies` с кастомным заголовком `User-Agent`.
+  * Добавить пагинацию, таймауты и базовый retry/обработку ошибок (`429 Too Many Requests`, `5xx`).
+  * Написать маппер JSON-ответа API в список объектов `Vacancy`.
+* **Критерий готовности (DoD):** скрипт стабильно выгружает вакансии по фильтрам и возвращает типизированные объекты `Vacancy` без «сырых» словарей.
+
+### 4. Склейка MVP-1 (`feat/pipeline-mvp`)
+* **Файлы:** `src/main.py`.
+* **Что сделать:**
+  * Связать `config` -> `collector` -> `storage`.
+  * Добавить логирование (стандартный модуль `logging` вместо `print()`).
+* **Критерий готовности (DoD):** запуск `python -m src.main` собирает свежие вакансии, сохраняет новые в `data/hh_agent.db` и пишет в лог: `Найдено: X, новых сохранено: Y`.
+
+### 5. Telegram-бот (`feat/telegram-bot`)
+* **Файлы:** `src/bot/handlers.py`.
+* **Что сделать:**
+  * Проверять флаг `is_active` в `app_settings` перед рассылкой новых вакансий.
+  * Отправлять карточки вакансий с инлайн-кнопками: `Откликнулся (A)`, `Откликнулся (B)`, `Пропустить`, `Отказ`, `Приглашение`.
+  * Записывать нажатие кнопки в `application_events` с указанием `cover_letter_variant`.
+* **Критерий готовности (DoD):** статус и вариант письма сохраняются в БД прямо из Telegram.
+
+### 6. Веб-интерфейс (`feat/web-api` -> `feat/web-ui`)
+* **Файлы:** `src/web/app.py`, `src/web/static/index.html`, `style.css`, `app.js`.
+* **Что сделать:**
+  * Реализовать REST API на FastAPI: `GET /api/vacancies`, `POST /api/vacancies/{id}/action`, `GET/PUT /api/settings`.
+  * Сверстать простой дашборд: таблица вакансий с фильтром по статусу, форма настроек поиска, кнопка **Старт / Пауза** бота.
+* **Критерий готовности (DoD):** изменение фильтров или нажатие «Пауза» в браузере обновляет `app_settings` в БД и влияет на работу бота без перезапуска.
+
+### 7. Еженедельная аналитика (`feat/weekly-analytics`)
+* **Файлы:** `src/analytics/reports.py`.
+* **Что сделать:**
+  * Выгружать `vacancies` и `application_events` в `pandas`.
+  * Считать конверсию воронки, доверительные интервалы, сравнение зарплат (медиана + Манн–Уитни), A/B-тест писем (Хи-квадрат).
+  * Сохранять графики (`matplotlib`/`seaborn`) и отправлять дайджест в Telegram.
+
+### 8. Инфраструктура (`chore/dockerize`)
+* **Файлы:** `Dockerfile`, `docker-compose.yml`.
+* **Что сделать:** упаковать бота, коллектор и FastAPI так, чтобы весь проект поднимался одной командой `docker compose up --build`.
+
+
+
